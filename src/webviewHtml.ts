@@ -158,6 +158,8 @@ tr.param-row td{padding:8px 12px;background:var(--vscode-editorWidget-background
 .rz-se::after{bottom:5px;right:5px;}
 /* Log extract: rule chips reuse .tpl-saved/.chip; small edit/delete marks. */
 #leRuleList .chip .del,#leRuleList .chip .edit{margin-left:5px;margin-right:-3px;cursor:pointer;font-size:11px;padding:2px 3px;}
+#leRuleList .chip{background:color-mix(in srgb, var(--vscode-foreground) 5%, transparent);}
+#leRuleList .chip.on{border-color:var(--accent);color:var(--accent);font-weight:600;background:color-mix(in srgb, var(--accent) 8%, transparent);}
 #leRuleList .chip .del{color:var(--red);}
 #leRuleList .chip .edit{color:var(--text-dim);}
 #leRuleList .chip .del:hover,#leRuleList .chip .edit:hover{opacity:1;}

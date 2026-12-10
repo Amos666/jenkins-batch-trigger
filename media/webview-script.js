@@ -1372,6 +1372,9 @@ function updateLeBtnState() {
 function openLogExtract() {
   const checked = checkedVisibleData();
   if (!checked.length) { toast(t("webview.leNoSelection")); return; }
+  // Pre-select ALL rules so the Start button is actionable right away;
+  // users can still toggle individual rules off by clicking the chips.
+  leSelectedRules = new Set(leGetRules().map((r) => r.id));
   leTargets = checked.map((d) => ({
     nodeId: d.id,
     label: getPipelineDisplayLabel(d),
@@ -1446,8 +1449,19 @@ function renderLeTargets() {
 }
 
 function updateLeStartState() {
-  const ok = leSelectedRules.size > 0 && leTargets.some((x) => x.buildNumber) && !leRunning;
-  document.getElementById("btnLeStart").disabled = !ok;
+  const btn = document.getElementById("btnLeStart");
+  const noRules = leSelectedRules.size === 0;
+  const noBuilds = !leTargets.some((x) => x.buildNumber);
+  const ok = !noRules && !noBuilds && !leRunning;
+  btn.disabled = !ok;
+  // Explain WHY the button is disabled so users know what to fix.
+  btn.title = ok
+    ? ""
+    : leRunning
+      ? t("webview.leRunningNote")
+      : noRules
+        ? t("webview.leNoRulesSelected")
+        : t("webview.leNoBuilds");
 }
 
 function renderLeResults(targets, rules) {

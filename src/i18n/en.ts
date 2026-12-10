@@ -432,6 +432,8 @@ export const en: Record<string, string> = {
   "webview.modalMoveTitle": "Drag the title bar to move the dialog",
   "webview.leNoSelection": "Select pipelines in the table first",
   "webview.leNoRules": "No extraction rules yet. Create one via \"＋ New Rule\" first",
+  "webview.leNoRulesSelected": "Select at least one extraction rule first (click a rule chip to toggle)",
+  "webview.leNoBuilds": "None of the selected pipelines has a build history to extract logs from",
   "webview.leEditTitle": "Edit rule",
   "webview.leRunningNote": "Building — log is a live snapshot and may be incomplete",
   "webview.leNoBuild": "No builds yet — skipped",
