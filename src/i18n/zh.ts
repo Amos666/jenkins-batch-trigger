@@ -432,6 +432,8 @@ export const zh: Record<string, string> = {
   "webview.modalMoveTitle": "拖动标题栏移动弹窗",
   "webview.leNoSelection": "请先在列表中选中 pipeline",
   "webview.leNoRules": "暂无提取规则，请先点「＋ 新建规则」创建",
+  "webview.leNoRulesSelected": "请先选择至少一条提取规则（点击规则标签切换选中）",
+  "webview.leNoBuilds": "所选流水线均无历史构建，无法提取日志",
   "webview.leEditTitle": "编辑规则",
   "webview.leRunningNote": "构建中，日志为实时快照可能不完整",
   "webview.leNoBuild": "尚无构建记录，自动跳过",
