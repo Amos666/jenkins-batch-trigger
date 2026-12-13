@@ -8,6 +8,8 @@ const QUEUE_STALE_TIMEOUT = 30 * 60_000; // give up on a build stuck in the queu
 const RUNNING_STALE_TIMEOUT = 24 * 60 * 60_000; // safety cap for actively-running builds
 
 export interface BuildCompleteInfo {
+  /** Map key of the finished watch entry (used to remove it). */
+  key: string;
   build: WatchedBuild;
   result: string;
   logs: string;
@@ -41,7 +43,13 @@ export class BuildPoller {
     this.outputLogger?.(msg);
   }
 
-  /** Start watching a triggered build. */
+  /**
+   * Start watching a triggered build.
+   * Map key is the queue URL (unique per trigger). When Jenkins returns no
+   * queue URL, a synthetic key is generated so multiple triggers of the same
+   * pipeline no longer overwrite each other's watch (which silently dropped
+   * post-actions for all but the last build).
+   */
   watch(pipelineId: string, jobPath: string, queueUrl: string | null, triggerParams: Record<string, string>): void {
     const build: WatchedBuild = {
       pipelineId,
@@ -52,7 +60,7 @@ export class BuildPoller {
       triggeredAt: Date.now(),
       pollCount: 0,
     };
-    this.watched.set(pipelineId, build);
+    this.watched.set(this.keyFor(build), build);
     this.log(t("poller.startWatch", { path: jobPath, queue: queueUrl ? "yes" : "no" }));
 
     // Reset backoff on new activity.
@@ -77,7 +85,7 @@ export class BuildPoller {
       triggeredAt: Date.now(),
       pollCount: 0,
     };
-    this.watched.set(pipelineId, build);
+    this.watched.set(this.keyFor(build), build);
     this.log(t("poller.rewatch", { path: jobPath, n: buildNumber }));
 
     this.interval = INITIAL_INTERVAL;
@@ -90,9 +98,25 @@ export class BuildPoller {
     return this.watched.size;
   }
 
-  /** Check if a specific pipeline is being watched. */
-  isWatching(pipelineId: string): boolean {
-    return this.watched.has(pipelineId);
+  /** Stable map key for a watched build entry. */
+  private keyFor(build: Pick<WatchedBuild, "pipelineId" | "queueUrl" | "buildNumber">): string {
+    if (build.queueUrl) return "q:" + build.queueUrl;
+    if (build.buildNumber !== null) return "b:" + build.pipelineId + "#" + build.buildNumber;
+    return "p:" + build.pipelineId + "#" + Date.now();
+  }
+
+  /**
+   * Check if a specific build of a pipeline is being watched. When buildNumber
+   * is given the match is exact (that build's own entry); otherwise any entry
+   * of the pipeline counts.
+   */
+  isWatching(pipelineId: string, buildNumber?: number): boolean {
+    for (const b of this.watched.values()) {
+      if (b.pipelineId !== pipelineId) continue;
+      if (buildNumber === undefined) return true;
+      if (b.buildNumber === buildNumber) return true;
+    }
+    return false;
   }
 
   /** Get all watched builds (for status display). */
@@ -209,7 +233,7 @@ export class BuildPoller {
             } catch (e) {
               this.log(t("poller.logFailed", { path: build.jobPath, n: build.buildNumber, error: (e as Error).message }));
             }
-            completed.push({ build, result: status.result || "UNKNOWN", logs });
+            completed.push({ key, build, result: status.result || "UNKNOWN", logs });
           }
         } catch (e) {
           this.log(t("poller.pollError", { path: build.jobPath, error: (e as Error).message }));
@@ -223,7 +247,7 @@ export class BuildPoller {
 
       // Process completed builds.
       for (const info of completed) {
-        this.watched.delete(info.build.pipelineId);
+        this.watched.delete(info.key);
         if (info.result === "FAILURE") {
           this._failedCount++;
         }

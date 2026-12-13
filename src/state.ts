@@ -930,7 +930,7 @@ export class StateService {
         for (const node of aborted) {
           if (!node.jobPath || !node.buildNumber) continue;
           if (!cfg.post_enabled_pipelines.includes(node.jobPath)) continue;
-          if (this.poller.isWatching(node.jobPath)) continue;
+          if (this.poller.isWatching(node.jobPath, node.buildNumber)) continue;
           this.poller.watchBuild(node.jobPath, node.jobPath, node.buildNumber, {});
         }
       }

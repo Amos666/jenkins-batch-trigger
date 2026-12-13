@@ -91,6 +91,9 @@ export interface WebviewUiState {
   checkedIds: string[];
   /** Per-job params keyed by node ID (override the global params). */
   jobParams: Record<string, Record<string, string>>;
+  /** Name of the param template the user last applied (restored as the
+   *  highlighted chip + label on reopen; null = custom params). */
+  activeTplName?: string | null;
 }
 
 /**

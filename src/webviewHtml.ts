@@ -158,6 +158,13 @@ tr.param-row td{padding:8px 12px;background:var(--vscode-editorWidget-background
 .rz-se::after{bottom:5px;right:5px;}
 /* Log extract: rule chips reuse .tpl-saved/.chip; small edit/delete marks. */
 #leRuleList .chip .del,#leRuleList .chip .edit{margin-left:5px;margin-right:-3px;cursor:pointer;font-size:11px;padding:2px 3px;}
+/* Param split row (one trigger per value of the selected key) */
+.split-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;}
+.split-row .split-toggle{display:flex;gap:5px;align-items:center;white-space:nowrap;cursor:pointer;}
+.split-row .split-key{max-width:30%;min-width:110px;}
+.split-row .split-values{flex:1;min-width:120px;}
+.split-row .split-preview{font-size:11px;}
+.split-row .is-off{opacity:.5;}
 #leRuleList .chip{background:color-mix(in srgb, var(--vscode-foreground) 5%, transparent);}
 #leRuleList .chip.on{border-color:var(--accent);color:var(--accent);font-weight:600;background:color-mix(in srgb, var(--accent) 8%, transparent);}
 #leRuleList .chip .del{color:var(--red);}
@@ -304,6 +311,12 @@ tr.param-row td{padding:8px 12px;background:var(--vscode-editorWidget-background
           <div id="kvList"></div>
           <div class="kvfoot"><button class="btn sm" id="btnAddKv" data-i18n="webview.html.addParam">${t("webview.html.addParam")}</button></div>
         </div>
+      </div>
+      <div class="split-row">
+        <label class="split-toggle"><input type="checkbox" id="splitChk"><span data-i18n="webview.html.splitLabel">${t("webview.html.splitLabel")}</span></label>
+        <select id="splitKey" class="split-key" data-i18n-title="webview.html.splitKeyTitle" title="${t("webview.html.splitKeyTitle")}"></select>
+        <input type="text" id="splitValues" class="split-values" data-i18n-placeholder="webview.html.splitValuesPh" placeholder="${t("webview.html.splitValuesPh")}">
+        <span class="hint split-preview" id="splitPreview"></span>
       </div>
     </div>
     <div class="foot">
