@@ -148,6 +148,7 @@ function currentUiState() {
     selectedIds: STATE.selectedNodes.map((d) => d.id),
     checkedIds: [...webviewChecked],
     jobParams: jp,
+    activeTplName: activeParamTpl,
   };
 }
 function scheduleSyncUiState() {
@@ -467,7 +468,7 @@ function syncParamsFromJson() {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) { setPjStatus(false, t("webview.jsonNotObjShort")); return; }
   params = objToParams(obj); setPjStatus(true); renderKv(); renderParamBtn(); scheduleSyncUiState();
 }
-function onParamsChanged() { syncJsonFromParams(); renderParamBtn(); scheduleSyncUiState(); }
+function onParamsChanged() { syncJsonFromParams(); renderParamBtn(); scheduleSyncUiState(); refreshSplitKeys(); }
 function getTriggerParams() {
   const ta = document.getElementById("paramJson");
   if (!ta) return params.slice();
@@ -1127,6 +1128,60 @@ function scheduleForceRefresh() {
     if (r) applySnapshot(r);
   }, 10000);
 }
+/* ============ 参数拆分（方案B：前端循环多次触发） ============ */
+// Keep #splitKey options in sync with the current param keys. Preserves the
+// current selection when the key still exists.
+function refreshSplitKeys() {
+  const sel = document.getElementById("splitKey");
+  if (!sel) return;
+  const tp = getTriggerParams();
+  const keys = (tp || params).map((p) => p[0]).filter((k) => k !== "");
+  const prev = sel.value;
+  const unique = [...new Set(keys)];
+  sel.innerHTML = unique.map((k) => '<option value="' + escapeHtml(k) + '">' + escapeHtml(k) + "</option>").join("");
+  if (unique.includes(prev)) sel.value = prev;
+  updateSplitPreview();
+}
+// Parse the values box: comma / semicolon / whitespace separated, deduped.
+function parseSplitValues(raw) {
+  const seen = new Set();
+  for (const v of String(raw || "").split(/[,;，；\s]+/)) {
+    const s = v.trim();
+    if (s) seen.add(s);
+  }
+  return [...seen];
+}
+// Read the split config; null = splitting disabled/invalid parts fall back to
+// a single normal trigger (invalid+enabled shows a toast and aborts instead).
+function getSplitConfig() {
+  const chk = document.getElementById("splitChk");
+  if (!chk || !chk.checked) return null;
+  const key = (document.getElementById("splitKey") || {}).value || "";
+  const values = parseSplitValues((document.getElementById("splitValues") || {}).value);
+  return { key: key.trim(), values };
+}
+// Live preview "N jobs × M values = N*M builds".
+function updateSplitPreview() {
+  const el = document.getElementById("splitPreview");
+  const row = document.querySelector(".split-row");
+  if (!el) return;
+  const chk = document.getElementById("splitChk");
+  const on = chk && chk.checked;
+  if (row) {
+    document.getElementById("splitKey").classList.toggle("is-off", !on);
+    document.getElementById("splitValues").classList.toggle("is-off", !on);
+  }
+  if (!on) { el.textContent = ""; return; }
+  const cfg = getSplitConfig();
+  const jobs = checkedVisibleData().length;
+  el.textContent = cfg.key && cfg.values.length
+    ? t("webview.splitPreview", { jobs, values: cfg.values.length, total: jobs * cfg.values.length })
+    : "";
+}
+document.getElementById("splitChk").addEventListener("change", updateSplitPreview);
+document.getElementById("splitValues").addEventListener("input", updateSplitPreview);
+document.getElementById("splitKey").addEventListener("change", updateSplitPreview);
+
 async function doTrigger() {
   const tp = getTriggerParams();
   if (tp === null) { toast(t("webview.paramJsonInvalidCancel")); return; }
@@ -1138,6 +1193,41 @@ async function doTrigger() {
   list.forEach((d) => {
     if (jobParamMap.has(d.id)) jobParams[d.id] = jobParamMap.get(d.id);
   });
+  // ---- Param split (option B): loop the front-end, one rpc per value ----
+  const split = getSplitConfig();
+  if (split) {
+    if (!split.key) { toast(t("webview.splitNoKey")); return; }
+    if (!split.values.length) { toast(t("webview.splitNoValues")); return; }
+    toast(t("webview.splitTriggering", { jobs: nodeIds.length, values: split.values.length, total: nodeIds.length * split.values.length }));
+    const allErrors = [];
+    let lastSnapshot = null;
+    for (const val of split.values) {
+      const splitParams = { ...paramsObj, [split.key]: String(val) };
+      // Per-job params keep their priority; split value is the latest explicit
+      // intent, so it wins on key conflicts (order: split > perJob > global).
+      const splitJobParams = {};
+      for (const [nid, kv] of Object.entries(jobParams)) {
+        splitJobParams[nid] = { ...kv, [split.key]: String(val) };
+      }
+      const r = await rpc("trigger", { nodeIds, params: splitParams, jobParams: splitJobParams });
+      if (r) { lastSnapshot = r; if (r.errors) allErrors.push(...r.errors); }
+      list.forEach((d) => {
+        const eff = getEffectiveParams(d.id);
+        const shown = eff ? { ...eff, [split.key]: String(val) } : null;
+        const paramStr = shown ? Object.keys(shown).map((k) => k + "=" + shown[k]).join(", ") : t("webview.noParams3");
+        logMsg(t("webview.triggerLog", { name: d.name + " [" + split.key + "=" + val + "]", tag: t("webview.customTag"), params: paramStr }), "info");
+      });
+    }
+    if (lastSnapshot) applySnapshot(lastSnapshot);
+    if (allErrors.length) {
+      toast(t("webview.splitTriggeredWithErrors", { total: nodeIds.length * split.values.length, errors: allErrors.length }));
+      allErrors.forEach((e) => logMsg(t("webview.triggerFailedLog", { error: e }), "err"));
+    } else {
+      toast(t("webview.splitTriggered", { jobs: nodeIds.length, values: split.values.length, total: nodeIds.length * split.values.length }));
+    }
+    scheduleForceRefresh();
+    return;
+  }
   toast(t("webview.triggering", {count: nodeIds.length}));
   const r = await rpc("trigger", { nodeIds, params: paramsObj, jobParams });
   if (r) { applySnapshot(r); }
@@ -1852,6 +1942,14 @@ document.getElementById("btnLeConfirmOk").onclick = () => {
     renderParamBtn();
     renderParamTpl();
     syncJsonFromParams();
+    refreshSplitKeys();
+  }
+  // Restore the last applied template as the highlighted chip + label, so a
+  // webview reopen does not reset the user's template selection to "custom".
+  if (ui && ui.activeTplName && STATE.paramTemplates.some((x) => x.name === ui.activeTplName)) {
+    activeParamTpl = ui.activeTplName;
+    renderParamBtn();
+    renderParamTpl();
   }
   render();
   // Skip re-syncing what was just restored.

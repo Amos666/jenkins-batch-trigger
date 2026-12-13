@@ -129,7 +129,7 @@ export interface ActionContext {
 /* ==================== Watched Build (Poller) ==================== */
 
 export interface WatchedBuild {
-  /** jobPath, used as unique key. */
+  /** jobPath; logical id for action-store lookups (NOT the poller map key). */
   pipelineId: string;
   jobPath: string;
   /** Null while still in queue. */
