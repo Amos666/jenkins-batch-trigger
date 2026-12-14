@@ -1182,6 +1182,43 @@ document.getElementById("splitChk").addEventListener("change", updateSplitPrevie
 document.getElementById("splitValues").addEventListener("input", updateSplitPreview);
 document.getElementById("splitKey").addEventListener("change", updateSplitPreview);
 
+// Shared split-trigger loop (option B): one rpc per split value, applied to
+// the given job list. Used by BOTH the batch trigger button and the per-row
+// action-column trigger so they behave identically (the row one just scopes
+// to a single pipeline). Callers have already validated the split config.
+async function runSplitTriggers(list, paramsObj, jobParams, split) {
+  const nodeIds = list.map((d) => d.id);
+  const total = nodeIds.length * split.values.length;
+  toast(t("webview.splitTriggering", { jobs: nodeIds.length, values: split.values.length, total }));
+  const allErrors = [];
+  let lastSnapshot = null;
+  for (const val of split.values) {
+    const splitParams = { ...paramsObj, [split.key]: String(val) };
+    // Per-job params keep their priority; split value is the latest explicit
+    // intent, so it wins on key conflicts (order: split > perJob > global).
+    const splitJobParams = {};
+    for (const [nid, kv] of Object.entries(jobParams)) {
+      splitJobParams[nid] = { ...kv, [split.key]: String(val) };
+    }
+    const r = await rpc("trigger", { nodeIds, params: splitParams, jobParams: splitJobParams });
+    if (r) { lastSnapshot = r; if (r.errors) allErrors.push(...r.errors); }
+    list.forEach((d) => {
+      const eff = getEffectiveParams(d.id);
+      const shown = eff ? { ...eff, [split.key]: String(val) } : null;
+      const paramStr = shown ? Object.keys(shown).map((k) => k + "=" + shown[k]).join(", ") : t("webview.noParams3");
+      logMsg(t("webview.triggerLog", { name: d.name + " [" + split.key + "=" + val + "]", tag: t("webview.customTag"), params: paramStr }), "info");
+    });
+  }
+  if (lastSnapshot) applySnapshot(lastSnapshot);
+  if (allErrors.length) {
+    toast(t("webview.splitTriggeredWithErrors", { total, errors: allErrors.length }));
+    allErrors.forEach((e) => logMsg(t("webview.triggerFailedLog", { error: e }), "err"));
+  } else {
+    toast(t("webview.splitTriggered", { jobs: nodeIds.length, values: split.values.length, total }));
+  }
+  scheduleForceRefresh();
+}
+
 async function doTrigger() {
   const tp = getTriggerParams();
   if (tp === null) { toast(t("webview.paramJsonInvalidCancel")); return; }
@@ -1198,34 +1235,7 @@ async function doTrigger() {
   if (split) {
     if (!split.key) { toast(t("webview.splitNoKey")); return; }
     if (!split.values.length) { toast(t("webview.splitNoValues")); return; }
-    toast(t("webview.splitTriggering", { jobs: nodeIds.length, values: split.values.length, total: nodeIds.length * split.values.length }));
-    const allErrors = [];
-    let lastSnapshot = null;
-    for (const val of split.values) {
-      const splitParams = { ...paramsObj, [split.key]: String(val) };
-      // Per-job params keep their priority; split value is the latest explicit
-      // intent, so it wins on key conflicts (order: split > perJob > global).
-      const splitJobParams = {};
-      for (const [nid, kv] of Object.entries(jobParams)) {
-        splitJobParams[nid] = { ...kv, [split.key]: String(val) };
-      }
-      const r = await rpc("trigger", { nodeIds, params: splitParams, jobParams: splitJobParams });
-      if (r) { lastSnapshot = r; if (r.errors) allErrors.push(...r.errors); }
-      list.forEach((d) => {
-        const eff = getEffectiveParams(d.id);
-        const shown = eff ? { ...eff, [split.key]: String(val) } : null;
-        const paramStr = shown ? Object.keys(shown).map((k) => k + "=" + shown[k]).join(", ") : t("webview.noParams3");
-        logMsg(t("webview.triggerLog", { name: d.name + " [" + split.key + "=" + val + "]", tag: t("webview.customTag"), params: paramStr }), "info");
-      });
-    }
-    if (lastSnapshot) applySnapshot(lastSnapshot);
-    if (allErrors.length) {
-      toast(t("webview.splitTriggeredWithErrors", { total: nodeIds.length * split.values.length, errors: allErrors.length }));
-      allErrors.forEach((e) => logMsg(t("webview.triggerFailedLog", { error: e }), "err"));
-    } else {
-      toast(t("webview.splitTriggered", { jobs: nodeIds.length, values: split.values.length, total: nodeIds.length * split.values.length }));
-    }
-    scheduleForceRefresh();
+    await runSplitTriggers(list, paramsObj, jobParams, split);
     return;
   }
   toast(t("webview.triggering", {count: nodeIds.length}));
@@ -1247,12 +1257,21 @@ async function doTrigger() {
 async function triggerOne(nodeId) {
   const d = STATE.selectedNodes.find((x) => x.id === nodeId);
   if (!d) return;
-  toast(t("webview.triggeringOne", {name: d.name}));
   const tp = getTriggerParams() || [];
   const paramsObj = {}; tp.forEach((p) => { paramsObj[p[0]] = p[1]; });
   // Include per-job params if set.
   const jobParams = {};
   if (jobParamMap.has(nodeId)) jobParams[nodeId] = jobParamMap.get(nodeId);
+  // Param split: identical to the batch trigger behavior, scoped to this one
+  // pipeline only (row action-column button parity with "batch trigger").
+  const split = getSplitConfig();
+  if (split) {
+    if (!split.key) { toast(t("webview.splitNoKey")); return; }
+    if (!split.values.length) { toast(t("webview.splitNoValues")); return; }
+    await runSplitTriggers([d], paramsObj, jobParams, split);
+    return;
+  }
+  toast(t("webview.triggeringOne", {name: d.name}));
   const r = await rpc("trigger", { nodeIds: [nodeId], params: paramsObj, jobParams });
   if (r) applySnapshot(r);
   const eff = getEffectiveParams(nodeId);
