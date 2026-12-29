@@ -149,6 +149,8 @@ function currentUiState() {
     checkedIds: [...webviewChecked],
     jobParams: jp,
     activeTplName: activeParamTpl,
+    activeTplCategory: activeTplTab,
+    leSelectedRuleIds: _savedLeRuleIds,
   };
 }
 function scheduleSyncUiState() {
@@ -602,13 +604,13 @@ function buildTplTab(cat, list, box) {
     (cat ? '<span class="cat-del codicon codicon-close" title="' + escapeHtml(t("webview.catDeleteTitle")) + '"></span>' : '');
   tab.onclick = (e) => {
     if (e.target.classList.contains("cat-del")) return;
-    if (activeTplTab !== cat) { activeTplTab = cat; renderParamTpl(); }
+    if (activeTplTab !== cat) { activeTplTab = cat; scheduleSyncUiState(); renderParamTpl(); }
   };
   if (cat) {
     tab.querySelector(".cat-del").onclick = (e) => {
       e.stopPropagation();
       rpc("deleteTplCategory", { name: cat }).then((r) => {
-        if (activeTplTab === cat) activeTplTab = ""; // fall back to uncategorized
+        if (activeTplTab === cat) { activeTplTab = ""; scheduleSyncUiState(); } // fall back to uncategorized
         applyParamResult(r);
         toast(t("webview.catDeleted", {name: cat}));
       });
@@ -682,6 +684,7 @@ function buildTplTab(cat, list, box) {
     arr.push(moved);
     dragTplId = null;
     activeTplTab = cat;
+    scheduleSyncUiState();
     renderParamTpl();
     persistTplChange(moved);
   });
@@ -1068,6 +1071,7 @@ function submitNewTplCat() {
   if ((STATE.paramTplCategories || []).includes(name)) { toast(t("webview.catDuplicate", {name})); return; }
   rpc("addTplCategory", { name }).then((r) => {
     activeTplTab = name; // jump to the freshly created tab
+    scheduleSyncUiState();
     applyParamResult(r);
     document.getElementById("tplCatOverlay").classList.remove("show");
     toast(t("webview.catCreated", {name}));
@@ -1451,6 +1455,12 @@ document.addEventListener("mouseup", () => {
   });
 })();
 
+// Last-known log-extract rule selection (persisted in UI state so reopening
+// the modal restores the user's choice instead of defaulting to select-all).
+// null = never recorded → select-all fallback on next open; [] = user turned
+// every rule off and that intent is kept.
+let _savedLeRuleIds = null;
+
 /* ============ 日志提取 ============ */
 let leSelectedRules = new Set(); // selected rule ids
 let leTargets = [];              // [{nodeId, label, jobPath, jobUrl, buildNumber, status, checked}]
@@ -1481,9 +1491,20 @@ function updateLeBtnState() {
 function openLogExtract() {
   const checked = checkedVisibleData();
   if (!checked.length) { toast(t("webview.leNoSelection")); return; }
-  // Pre-select ALL rules so the Start button is actionable right away;
-  // users can still toggle individual rules off by clicking the chips.
-  leSelectedRules = new Set(leGetRules().map((r) => r.id));
+  // Restore the LAST selection instead of always select-all:
+  //   never recorded        → select all (default)
+  //   recorded selection    → keep it, minus rules that no longer exist
+  //   recorded but all gone → fall back to select-all of current rules
+  //   recorded [] (all off) → keep the empty intent (button stays disabled with hint)
+  const allIds = leGetRules().map((r) => r.id);
+  if (_savedLeRuleIds === null) {
+    leSelectedRules = new Set(allIds);
+  } else {
+    const valid = new Set(_savedLeRuleIds.filter((id) => allIds.includes(id)));
+    leSelectedRules = valid.size === 0 && _savedLeRuleIds.length > 0
+      ? new Set(allIds)
+      : valid;
+  }
   leTargets = checked.map((d) => ({
     nodeId: d.id,
     label: getPipelineDisplayLabel(d),
@@ -1507,7 +1528,16 @@ function openLogExtract() {
   renderLeRules();
   renderLeTargets();
   updateLeStartState();
+  // Record the restored/default selection so "never recorded" becomes a
+  // concrete set (and later opens keep restoring this exact selection).
+  syncLeRuleSelection();
   document.getElementById("logExtractOverlay").classList.add("show");
+}
+
+// Persist the current rule selection (debounced) so the next open restores it.
+function syncLeRuleSelection() {
+  _savedLeRuleIds = [...leSelectedRules];
+  scheduleSyncUiState();
 }
 
 function renderLeRules() {
@@ -1528,12 +1558,14 @@ function renderLeRules() {
           if (res && res.logExtractRules) {
             STATE.logExtractRules = res.logExtractRules;
             leSelectedRules.delete(r.id);
+            syncLeRuleSelection();
             renderLeRules(); updateLeStartState();
           }
         });
         return;
       }
       if (leSelectedRules.has(r.id)) leSelectedRules.delete(r.id); else leSelectedRules.add(r.id);
+      syncLeRuleSelection();
       renderLeRules(); updateLeStartState();
     };
     box.appendChild(c);
@@ -1861,6 +1893,7 @@ function saveLeRule() {
       STATE.logExtractRules = r.logExtractRules;
       const saved = STATE.logExtractRules.find((x) => x.name === name);
       if (saved) leSelectedRules.add(saved.id);
+      syncLeRuleSelection();
       renderLeRules(); updateLeStartState();
     }
     document.getElementById("leRuleOverlay").classList.remove("show");
@@ -1946,6 +1979,13 @@ document.getElementById("btnLeConfirmOk").onclick = () => {
       // else: user had explicitly unchecked it → stay unchecked
     }
     jobParamMap = new Map(Object.entries(ui.jobParams || {}));
+    // Restore the template-category tab the user last viewed (renderParamTpl
+    // below validates it against existing categories and falls back safely).
+    if (ui.activeTplCategory !== undefined && ui.activeTplCategory !== null) {
+      activeTplTab = ui.activeTplCategory;
+    }
+    // Restore the last log-extract rule selection (null = never recorded).
+    if (ui.leSelectedRuleIds !== undefined) _savedLeRuleIds = ui.leSelectedRuleIds;
   }
   if (document.getElementById("autoChk").checked) { startAutoRefresh(); }
   // Params: prefer the last-known editor params (exactly what the button sends);
