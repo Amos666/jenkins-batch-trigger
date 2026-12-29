@@ -94,6 +94,11 @@ export interface WebviewUiState {
   /** Name of the param template the user last applied (restored as the
    *  highlighted chip + label on reopen; null = custom params). */
   activeTplName?: string | null;
+  /** Param-template category tab the user last viewed ("" = uncategorized). */
+  activeTplCategory?: string | null;
+  /** Log-extract rule IDs the user last selected in the modal (null = never
+   *  recorded, reopen defaults to select-all; [] = deliberately all-off). */
+  leSelectedRuleIds?: number[] | null;
 }
 
 /**
